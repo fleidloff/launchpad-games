@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NoteMessageEvent, ControlChangeMessageEvent } from "webmidi";
 import { Game, BoardConfig } from "js-chess-engine";
 import {
@@ -46,6 +46,10 @@ function longPress(controller: number): void {
   chess.onControlChangeLongPress?.(ccEvent(controller));
 }
 
+function flushAi(): void {
+  vi.runOnlyPendingTimers();
+}
+
 describe("chess square mapping", () => {
   it("maps squares to pads matching the launchpad layout", () => {
     expect(squareToPad("A1")).toBe(11);
@@ -91,7 +95,12 @@ describe("chess check detection", () => {
 describe("chess game flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers();
     chess.init();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("starts in setup awaiting a side pick", () => {
@@ -107,6 +116,8 @@ describe("chess game flow", () => {
   it("picks black when a black token is pressed and AI moves first", () => {
     press("E7");
     expect(getHumanSide()).toBe("black");
+    expect(getPhase()).toBe("aiThinking");
+    flushAi();
     expect(getPhase()).toBe("aiFrom");
   });
 
@@ -115,6 +126,8 @@ describe("chess game flow", () => {
     press("E2");
     expect(getPhase()).toBe("humanTo");
     press("E4");
+    expect(getPhase()).toBe("aiThinking");
+    flushAi();
     expect(getPhase()).toBe("aiFrom");
   });
 
@@ -126,6 +139,7 @@ describe("chess game flow", () => {
     expect(getPhase()).toBe("humanFrom");
     press("D2");
     press("D4");
+    flushAi();
     expect(getPhase()).toBe("aiFrom");
   });
 
@@ -135,6 +149,18 @@ describe("chess game flow", () => {
     press("D2");
     expect(getPhase()).toBe("humanTo");
     press("D4");
+    flushAi();
+    expect(getPhase()).toBe("aiFrom");
+  });
+
+  it("ignores pad presses while the AI is thinking", () => {
+    press("E2");
+    press("E2");
+    press("E4");
+    expect(getPhase()).toBe("aiThinking");
+    press("A1");
+    expect(getPhase()).toBe("aiThinking");
+    flushAi();
     expect(getPhase()).toBe("aiFrom");
   });
 

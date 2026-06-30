@@ -11,7 +11,8 @@
       "Bash(cp /tmp/chesstest.mjs ./_chesstest.mjs)",
       "Bash(node ./_chesstest.mjs)",
       "Bash(rm -f ./_chesstest.mjs)",
-      "Bash(npm run *)"
+      "Bash(npm run *)",
+      "Bash(git stash *)"
     ]
   }
 }

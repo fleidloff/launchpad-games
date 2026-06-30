@@ -5,7 +5,14 @@ import type { App, RGB } from "../../types";
 import type { NoteMessageEvent, ControlChangeMessageEvent } from "webmidi";
 
 type Side = "white" | "black";
-type Phase = "setup" | "humanFrom" | "humanTo" | "aiFrom" | "aiTo" | "over";
+type Phase =
+  | "setup"
+  | "humanFrom"
+  | "humanTo"
+  | "aiThinking"
+  | "aiFrom"
+  | "aiTo"
+  | "over";
 type Move = { from: string; to: string };
 type Sq = { file: number; rank: number };
 type Attacker = { piece: string; file: number; rank: number };
@@ -25,6 +32,7 @@ type Palette = {
   turnWhite: RGB;
   turnBlack: RGB;
   draw: RGB;
+  thinking: RGB;
   diffActive: RGB;
   diffIdle: RGB;
   toggleOn: RGB;
@@ -46,6 +54,7 @@ const COLOR: Palette = {
   turnWhite: [60, 60, 55],
   turnBlack: [0, 25, 70],
   draw: [40, 40, 40],
+  thinking: [110, 0, 120],
   diffActive: [0, 110, 110],
   diffIdle: [0, 18, 18],
   toggleOn: [80, 80, 0],
@@ -59,7 +68,10 @@ const DEFAULT_LEVEL = 3;
 const ILLEGAL_FLASH_MS = 250;
 const ILLEGAL_RESTORE_MS = 650;
 const GUIDE_FLASH_MS = 600;
+const THINKING_FLASH_MS = 500;
+const AI_THINK_DELAY_MS = 50;
 const LOGO_PAD = 99;
+const THINKING_PAD = LOGO_PAD;
 const NEW_GAME_PAD = 98;
 const MOVES_TOGGLE_PAD = 97;
 
@@ -86,6 +98,7 @@ let aiMove: Move | null = null;
 let showMoves = true;
 let active = false;
 let illegalTimer: ReturnType<typeof setTimeout> | null = null;
+let aiTimer: ReturnType<typeof setTimeout> | null = null;
 let positionHistory: string[] = [];
 
 export function squareToPad(square: string): number {
@@ -430,9 +443,35 @@ function startHumanTurn(): void {
   phase = "humanFrom";
 }
 
-function startAiTurn(): void {
+function clearAiTimer(): void {
+  if (aiTimer !== null) {
+    clearTimeout(aiTimer);
+    aiTimer = null;
+  }
+}
+
+function showThinking(): void {
+  setRGBFlashing(THINKING_PAD, {
+    rgb: COLOR.thinking,
+    duration: THINKING_FLASH_MS,
+  });
+}
+
+function finishAiTurn(): void {
+  aiTimer = null;
+  if (!active || phase !== "aiThinking") return;
   aiMove = computeAiMove();
   phase = "aiFrom";
+  setRGB(THINKING_PAD, COLOR.off);
+  repaint();
+}
+
+function startAiTurn(): void {
+  phase = "aiThinking";
+  repaint();
+  showThinking();
+  clearAiTimer();
+  aiTimer = setTimeout(finishAiTurn, AI_THINK_DELAY_MS);
 }
 
 function getRepetitionKey(): string {
@@ -463,9 +502,12 @@ function checkGameOver(): boolean {
 
 function beginTurn(): void {
   if (checkGameOver()) return;
-  if (currentState().turn === humanSide) startHumanTurn();
-  else startAiTurn();
-  repaint();
+  if (currentState().turn === humanSide) {
+    startHumanTurn();
+    repaint();
+  } else {
+    startAiTurn();
+  }
 }
 
 function commitMove(move: Move): void {
@@ -540,10 +582,15 @@ function handleOver(): void {
   newGame();
 }
 
+function ignoreInput(): void {
+  return;
+}
+
 const NOTE_HANDLERS: Record<Phase, (pad: number) => void> = {
   setup: handleSidePick,
   humanFrom: handleHumanFrom,
   humanTo: handleHumanTo,
+  aiThinking: ignoreInput,
   aiFrom: handleAiFrom,
   aiTo: handleAiTo,
   over: handleOver,
@@ -551,6 +598,7 @@ const NOTE_HANDLERS: Record<Phase, (pad: number) => void> = {
 
 function newGame(): void {
   clearIllegalTimer();
+  clearAiTimer();
   game = new Game();
   selectedFrom = null;
   aiMove = null;
@@ -596,6 +644,7 @@ export const chess: App = {
   cleanup(): void {
     active = false;
     clearIllegalTimer();
+    clearAiTimer();
   },
 
   onNoteOn(e: NoteMessageEvent): void {
